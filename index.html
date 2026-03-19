@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sleek Countdown Timer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .timer-display {
+            font-family: 'JetBrains+Mono', monospace;
+        }
+
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.35s;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="bg-slate-800 p-8 rounded-3xl shadow-2xl border border-slate-700 w-full max-w-md text-center">
+        <h1 class="text-2xl font-bold mb-6 text-slate-300 tracking-tight">Focus Timer</h1>
+        
+        <!-- Timer Visual -->
+        <div class="relative flex justify-center items-center mb-8">
+            <svg class="w-64 h-64">
+                <circle
+                    class="text-slate-700"
+                    stroke-width="8"
+                    stroke="currentColor"
+                    fill="transparent"
+                    r="120"
+                    cx="128"
+                    cy="128"
+                />
+                <circle
+                    id="progress-bar"
+                    class="progress-ring__circle text-indigo-500"
+                    stroke-width="8"
+                    stroke-dasharray="753.98"
+                    stroke-dashoffset="0"
+                    stroke-linecap="round"
+                    stroke="currentColor"
+                    fill="transparent"
+                    r="120"
+                    cx="128"
+                    cy="128"
+                />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <span id="display" class="timer-display text-5xl font-bold tracking-tighter">05:00</span>
+                <span id="status-text" class="text-slate-400 text-sm mt-2 uppercase tracking-widest">Ready</span>
+            </div>
+        </div>
+
+        <!-- Inputs -->
+        <div id="input-container" class="flex gap-4 mb-8 justify-center items-center transition-opacity duration-300">
+            <div class="flex flex-col">
+                <label class="text-xs text-slate-500 mb-1 uppercase">Minutes</label>
+                <input type="number" id="min-input" value="5" min="0" max="99" 
+                    class="bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 w-20 text-center focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="text-2xl font-bold text-slate-600">:</div>
+            <div class="flex flex-col">
+                <label class="text-xs text-slate-500 mb-1 uppercase">Seconds</label>
+                <input type="number" id="sec-input" value="0" min="0" max="59"
+                    class="bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 w-20 text-center focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+        </div>
+
+        <!-- Controls (Stopwatch Style) -->
+        <div class="flex gap-4 justify-center">
+            <!-- Reset/Lap Button -->
+            <button id="reset-btn" class="w-24 h-24 rounded-full bg-slate-700 hover:bg-slate-600 text-slate-300 font-medium transition-all active:scale-90 flex items-center justify-center">
+                Reset
+            </button>
+            
+            <!-- Primary Action (Start/Pause) -->
+            <button id="main-btn" class="w-24 h-24 rounded-full bg-green-600/20 hover:bg-green-600/30 text-green-500 font-bold transition-all active:scale-90 flex items-center justify-center">
+                Start
+            </button>
+        </div>
+        
+        <p class="mt-8 text-xs text-slate-500">Press Start to begin ticking.</p>
+    </div>
+
+    <script>
+        // DOM Elements
+        const display = document.getElementById('display');
+        const mainBtn = document.getElementById('main-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const minInput = document.getElementById('min-input');
+        const secInput = document.getElementById('sec-input');
+        const inputContainer = document.getElementById('input-container');
+        const progressBar = document.getElementById('progress-bar');
+        const statusText = document.getElementById('status-text');
+
+        // State variables
+        let countdown;
+        let timeLeft;
+        let totalTime;
+        let isRunning = false;
+        let isStarted = false; // Tracks if the session has begun
+        const radius = 120;
+        const circumference = 2 * Math.PI * radius;
+
+        // Audio Context for Ticking Sound
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playTick() {
+            const now = audioCtx.currentTime;
+            const bufferSize = audioCtx.sampleRate * 0.02; 
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+            
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+            const noiseGain = audioCtx.createGain();
+            const osc = audioCtx.createOscillator();
+            const oscGain = audioCtx.createGain();
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(2000, now);
+            
+            noiseGain.gain.setValueAtTime(0.05, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.01);
+            
+            oscGain.gain.setValueAtTime(0.1, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
+            
+            noise.connect(noiseGain);
+            noiseGain.connect(audioCtx.destination);
+            osc.connect(oscGain);
+            oscGain.connect(audioCtx.destination);
+            
+            noise.start(now);
+            osc.start(now);
+            osc.stop(now + 0.03);
+        }
+
+        function updateDisplay(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            display.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            
+            const offset = circumference - (seconds / totalTime) * circumference;
+            progressBar.style.strokeDashoffset = isNaN(offset) ? 0 : offset;
+        }
+
+        function toggleTimer() {
+            if (isRunning) {
+                pauseTimer();
+            } else {
+                startTimer();
+            }
+        }
+
+        function startTimer() {
+            if (isRunning) return;
+            
+            if (!isStarted) {
+                const mins = parseInt(minInput.value) || 0;
+                const secs = parseInt(secInput.value) || 0;
+                timeLeft = (mins * 60) + secs;
+                totalTime = timeLeft;
+                
+                if (timeLeft <= 0) return;
+                
+                isStarted = true;
+                // Fade out inputs while running
+                inputContainer.style.opacity = "0.3";
+                inputContainer.style.pointerEvents = "none";
+            }
+
+            isRunning = true;
+            statusText.textContent = "Running";
+            statusText.classList.replace('text-slate-400', 'text-green-400');
+            
+            // UI Switch to "Pause" state
+            mainBtn.textContent = "Pause";
+            mainBtn.className = "w-24 h-24 rounded-full bg-orange-600/20 hover:bg-orange-600/30 text-orange-500 font-bold transition-all active:scale-90 flex items-center justify-center";
+
+            countdown = setInterval(() => {
+                timeLeft--;
+                updateDisplay(timeLeft);
+                playTick();
+
+                if (timeLeft <= 0) {
+                    finishTimer();
+                }
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            clearInterval(countdown);
+            isRunning = false;
+            statusText.textContent = "Paused";
+            statusText.classList.replace('text-green-400', 'text-slate-400');
+            
+            // UI Switch back to "Start" (Resume) state
+            mainBtn.textContent = "Resume";
+            mainBtn.className = "w-24 h-24 rounded-full bg-green-600/20 hover:bg-green-600/30 text-green-500 font-bold transition-all active:scale-90 flex items-center justify-center";
+        }
+
+        function finishTimer() {
+            clearInterval(countdown);
+            isRunning = false;
+            isStarted = false;
+            statusText.textContent = "Finished";
+            inputContainer.style.opacity = "1";
+            inputContainer.style.pointerEvents = "auto";
+            
+            mainBtn.textContent = "Start";
+            mainBtn.className = "w-24 h-24 rounded-full bg-green-600/20 hover:bg-green-600/30 text-green-500 font-bold transition-all active:scale-90 flex items-center justify-center";
+        }
+
+        function resetTimer() {
+            clearInterval(countdown);
+            isRunning = false;
+            isStarted = false;
+            timeLeft = null;
+            
+            const mins = parseInt(minInput.value) || 0;
+            const secs = parseInt(secInput.value) || 0;
+            updateDisplay((mins * 60) + secs);
+            
+            statusText.textContent = "Ready";
+            statusText.className = "text-slate-400 text-sm mt-2 uppercase tracking-widest";
+            progressBar.style.strokeDashoffset = 0;
+            inputContainer.style.opacity = "1";
+            inputContainer.style.pointerEvents = "auto";
+
+            mainBtn.textContent = "Start";
+            mainBtn.className = "w-24 h-24 rounded-full bg-green-600/20 hover:bg-green-600/30 text-green-500 font-bold transition-all active:scale-90 flex items-center justify-center";
+        }
+
+        // Event Listeners
+        mainBtn.addEventListener('click', () => {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            toggleTimer();
+        });
+
+        resetBtn.addEventListener('click', resetTimer);
+
+        [minInput, secInput].forEach(input => {
+            input.addEventListener('input', () => {
+                if (!isStarted) {
+                    const mins = parseInt(minInput.value) || 0;
+                    const secs = parseInt(secInput.value) || 0;
+                    updateDisplay((mins * 60) + secs);
+                }
+            });
+        });
+
+        // Initialize display
+        const initialMins = parseInt(minInput.value) || 0;
+        const initialSecs = parseInt(secInput.value) || 0;
+        totalTime = (initialMins * 60) + initialSecs;
+        updateDisplay(totalTime);
+    </script>
+</body>
+</html>
